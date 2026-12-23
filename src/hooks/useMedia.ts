@@ -12,5 +12,7 @@ export function useMedia(query: string, fallback = false) {
   );
 }
 
-/** True when the visitor has turned animations off on their device. */
+/** True on devices with a precise pointer (mouse / trackpad) — gates hover-only effects. */
+export const useFinePointer = () => useMedia('(hover: hover) and (pointer: fine)');
 export const useReducedMotionPref = () => useMedia('(prefers-reduced-motion: reduce)');
+export const useDesktop = () => useMedia('(min-width: 1024px)');

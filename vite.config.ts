@@ -1,9 +1,16 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import tailwindcss from '@tailwindcss/vite';
 
 export default defineConfig(({ mode }) => ({
-  // On GitHub Pages the site lives in a folder named after the repository.
   base: mode === 'github-pages' ? '/govind-portfolio/' : '/',
-  plugins: [react()],
-  build: { target: 'es2022' },
+  plugins: [react(), tailwindcss()],
+  build: {
+    target: 'es2020',
+    rollupOptions: {
+      output: {
+        manualChunks: { motion: ['framer-motion'], react: ['react', 'react-dom'] },
+      },
+    },
+  },
 }));
