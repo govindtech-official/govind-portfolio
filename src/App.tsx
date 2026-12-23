@@ -1,153 +1,133 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
-import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
-import { viewerProfiles, type ProfileId, type Project, type SectionId } from './data/portfolio';
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { audiences, profile, type Audience } from './data/portfolio';
+import { projects } from './data/projects';
 import { SmoothScrollProvider, useSmoothScroll } from './hooks/smoothScroll';
-import CustomCursor from './components/CustomCursor';
-import OpeningSequence from './components/OpeningSequence';
-import ProfileSelector from './components/ProfileSelector';
-import Navbar from './components/Navbar';
+import Nav from './components/Nav';
 import Hero from './components/Hero';
-import ContinueWatching from './components/ContinueWatching';
-import Scene from './components/Scene';
-import About from './components/About';
-import Seasons from './components/Seasons';
-import Originals from './components/Originals';
-import TopPicks from './components/TopPicks';
-import Skills from './components/Skills';
-import Achievements from './components/Achievements';
-import ResumeSection from './components/ResumeViewer';
-import FinalCTA from './components/FinalCTA';
-import { EASE } from './components/fx';
+import Projects from './components/Projects';
+import Work from './components/Work';
+import Credits from './components/Credits';
+import Contact from './components/Contact';
+import Story from './components/Story';
 
-// Overlays are only needed on demand — split them out of the first load.
-const PlayIntro = lazy(() => import('./components/PlayIntro'));
-const ProjectModal = lazy(() => import('./components/ProjectModal'));
-const ResumeModal = lazy(() => import('./components/ResumeModal'));
+const Trailer = lazy(() => import('./components/Trailer'));
 
-type Stage = 'opening' | 'profiles' | 'home';
+const KEY = 'govind-raj-portfolio-audience';
 
-const STORAGE_KEY = 'govind-raj-portfolio-profile';
-
-function readStoredProfile(): ProfileId | null {
+function remembered(): Audience | null {
   try {
-    const v = sessionStorage.getItem(STORAGE_KEY);
-    return viewerProfiles.some((p) => p.id === v) ? (v as ProfileId) : null;
+    return audiences.find((a) => a.id === sessionStorage.getItem(KEY))?.id ?? null;
   } catch {
-    return null;
+    return null; // private windows can refuse storage
   }
 }
+
+function remember(audience: Audience) {
+  try {
+    sessionStorage.setItem(KEY, audience);
+  } catch {
+    /* the choice then lasts until the page is closed */
+  }
+}
+
+/** '#/pearl-enclave' is that project's page. Any other address is the home page. */
+const fromAddress = () => projects.find((p) => window.location.hash === `#/${p.id}`) ?? null;
 
 export default function App() {
   return (
     <SmoothScrollProvider>
-      <Series />
+      <Site />
     </SmoothScrollProvider>
   );
 }
 
-function Series() {
-  const stored = readStoredProfile();
-  const [stage, setStage] = useState<Stage>(stored ? 'home' : 'opening');
-  const [profileId, setProfileId] = useState<ProfileId>(stored ?? 'govind');
-  const [playing, setPlaying] = useState(false);
-  const [project, setProject] = useState<Project | null>(null);
-  const [resumeOpen, setResumeOpen] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
-  const { scrollTo, lock, unlock } = useSmoothScroll();
+function Site() {
+  const [project, setProject] = useState(fromAddress);
+  const [audience, setAudience] = useState<Audience>(() => remembered() ?? 'recruiter');
+  const [opening, setOpening] = useState(() => !remembered() && !fromAddress());
+  const [trailer, setTrailer] = useState(false);
+  const { scrollTo, jump, lock, unlock } = useSmoothScroll();
+  const homeAt = useRef<number | null>(null); // where the visitor left the home page
+  const goal = useRef('projects'); // the section to land on when they were never there
+  const shown = useRef(project);
 
-  const order = viewerProfiles.find((p) => p.id === profileId)!.order;
+  const choose = useCallback((next: Audience) => {
+    setAudience(next);
+    remember(next);
+  }, []);
 
   useEffect(() => {
-    if (stage === 'home') return;
+    window.history.scrollRestoration = 'manual';
+    const onAddress = () => {
+      const next = fromAddress();
+      setProject((now) => {
+        if (!now && next) homeAt.current = window.scrollY;
+        return next;
+      });
+      if (next) setOpening(false);
+    };
+    window.addEventListener('hashchange', onAddress);
+    return () => window.removeEventListener('hashchange', onAddress);
+  }, []);
+
+  // A project page starts at its top. Coming back lands on the same spot of the home page.
+  useLayoutEffect(() => {
+    document.title = `${project ? project.title : profile.name} | ${project ? profile.name : profile.role}`;
+    if (shown.current === project) return;
+    shown.current = project;
+    if (project) jump(0);
+    else if (homeAt.current !== null) jump(homeAt.current);
+    else scrollTo(`#${goal.current}`, { immediate: true });
+  }, [project, jump, scrollTo]);
+
+  useEffect(() => {
+    if (!opening) return;
     lock();
     return unlock;
-  }, [stage, lock, unlock]);
+  }, [opening, lock, unlock]);
 
-  const pickProfile = useCallback(
-    (id: ProfileId) => {
-      setProfileId(id);
-      try {
-        sessionStorage.setItem(STORAGE_KEY, id);
-      } catch {
-        /* storage unavailable — profile simply won't persist */
-      }
-      if (stage !== 'home') {
-        window.scrollTo(0, 0);
-        setStage('home');
-      } else {
-        const p = viewerProfiles.find((v) => v.id === id)!;
-        setToast(`Showing ${p.name}'s view — ${p.blurb.toLowerCase()}`);
-        scrollTo(0, { offset: 0 });
-      }
+  const start = useCallback(
+    (picked: Audience | null) => {
+      choose(picked ?? 'recruiter');
+      setOpening(false);
     },
-    [stage, scrollTo],
+    [choose],
   );
 
-  useEffect(() => {
-    if (!toast) return;
-    const t = window.setTimeout(() => setToast(null), 3200);
-    return () => clearTimeout(t);
-  }, [toast]);
+  const goTo = useCallback(
+    (id: string) => {
+      if (document.getElementById(id)) return scrollTo(`#${id}`);
+      homeAt.current = null;
+      goal.current = id;
+      window.location.hash = '/';
+    },
+    [scrollTo],
+  );
 
-  const closeIntro = useCallback(() => setPlaying(false), []);
-  const closeProject = useCallback(() => setProject(null), []);
-  const closeResume = useCallback(() => setResumeOpen(false), []);
-
-  const sections: Record<SectionId, ReactNode> = {
-    about: <About />,
-    journey: <Seasons />,
-    originals: <Originals onOpen={setProject} />,
-    picks: <TopPicks />,
-    skills: <Skills />,
-    moments: <Achievements />,
-    story: <ResumeSection onView={() => setResumeOpen(true)} />,
-  };
+  const replay = useCallback(() => {
+    jump(0);
+    setOpening(true);
+  }, [jump]);
 
   return (
-    <LayoutGroup>
-      <div className="grain" aria-hidden />
-      <CustomCursor />
-
-      <AnimatePresence>
-        {stage === 'opening' && <OpeningSequence key="opening" onDone={() => setStage('profiles')} />}
-        {stage === 'profiles' && <ProfileSelector key="profiles" onPick={pickProfile} />}
-      </AnimatePresence>
-
-      {stage === 'home' && (
-        <motion.div initial={{ opacity: 0, scale: 1.03, filter: 'blur(10px)' }} animate={{ opacity: 1, scale: 1, filter: 'blur(0px)' }} transition={{ duration: 1, ease: EASE }}>
-          <Navbar order={order} profileId={profileId} onSwitch={pickProfile} />
-          <main>
-            <Hero key={`hero-${profileId}`} onPlay={() => setPlaying(true)} onResume={() => setResumeOpen(true)} profileId={profileId} />
-            <ContinueWatching order={order} />
-            {order.map((id) => (
-              <Scene key={id} id={id} className={id === 'originals' ? '!py-0 sm:!py-0' : ''}>
-                {sections[id]}
-              </Scene>
-            ))}
-            <FinalCTA onReplay={() => setStage('opening')} />
-          </main>
-        </motion.div>
+    <>
+      <Nav hidden={opening} onHero={!project} goTo={goTo} />
+      {project ? (
+        <Story key={project.id} project={project} audience={audience} onAudience={choose} />
+      ) : (
+        <main>
+          <Hero opening={opening} onStart={start} onTrailer={() => setTrailer(true)} goTo={goTo} />
+          <Projects audience={audience} onAudience={choose} />
+          <Work />
+          <Credits />
+        </main>
       )}
-
-      <Suspense fallback={null}>
-        <AnimatePresence>{playing && <PlayIntro key="intro" onClose={closeIntro} />}</AnimatePresence>
-        <AnimatePresence>{project && <ProjectModal key="project" project={project} onClose={closeProject} onSwitch={setProject} />}</AnimatePresence>
-        <AnimatePresence>{resumeOpen && <ResumeModal key="resume" onClose={closeResume} />}</AnimatePresence>
-      </Suspense>
-
-      <AnimatePresence>
-        {toast && (
-          <motion.div
-            role="status"
-            className="glass fixed bottom-6 left-1/2 z-[150] w-[min(92vw,420px)] -translate-x-1/2 rounded-xl px-5 py-3 text-center text-sm text-bone"
-            initial={{ opacity: 0, y: 30 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 30 }}
-          >
-            {toast}
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </LayoutGroup>
+      <Contact onReplay={project ? undefined : replay} />
+      {trailer && (
+        <Suspense fallback={null}>
+          <Trailer onClose={() => setTrailer(false)} />
+        </Suspense>
+      )}
+    </>
   );
 }
